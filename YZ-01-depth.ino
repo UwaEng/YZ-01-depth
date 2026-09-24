@@ -6,9 +6,9 @@
 const unsigned long CTRL_DELAY = 100;
 
 // pins
-const byte pinMotorEN = 3;
-const byte pinMotorIN1 = 4;
-const byte pinMotorIN2 = 5;
+const uint8_t pinMotorEN = 3;
+const uint8_t pinMotorIN1 = 4;
+const uint8_t pinMotorIN2 = 5;
 
 // motor
 L298N motor(pinMotorEN, pinMotorIN1, pinMotorIN2);
@@ -18,7 +18,7 @@ MS5837 sensor;
 
 // ctrl
 double ctrlSetpoint, ctrlInput, ctrlOutput;
-const double Kp=2, Ki=5, Kd=1;
+const double Kp = 2, Ki = 5, Kd = 1;
 PID ctrl(&ctrlInput, &ctrlOutput, &ctrlSetpoint, Kp, Ki, Kd, DIRECT);
 
 void setup() {
@@ -36,14 +36,14 @@ void setup() {
   sensor.setFluidDensity(997);
 
   // ctrl
-  ctrlSetpoint = 0.1; // in meters
+  ctrlSetpoint = 0.1;  // in meters
   ctrl.SetMode(AUTOMATIC);
 }
 
 void loop() {
   // sensor
   sensor.read();
-  float depth = sensor.depth();
+  float depth = sensor.depth() * 100;  // cm
   Serial.print("INFO: depth reading: ");
   Serial.println(depth);
 
@@ -54,7 +54,38 @@ void loop() {
   Serial.println(ctrlOutput);
 
   // TODO: conversion function from pid control output to motor operations
+  if (ctrlOutput > 0) {
+    motor.forward();
+  } else if (ctrlOutput < 0) {
+    motor.backward();
+  } else {
+    motor.stop();
+  }
+  byte speed = speedMap(ctrlOutput);
+  motor.setSpeed(speed);
 
   Serial.println();
   delay(CTRL_DELAY);
+}
+
+const double xMin = -10.0;
+const double xMax = 10.0;
+const byte yMin = 0;
+const byte yMax = 255;
+
+byte speedMap(double x) {
+  if (isnan(x)) {
+    return 0;
+  }
+
+  // saturate
+  if (x < xMin) {
+    return yMin;
+  }
+  if (x > xMax) {
+    return yMax;
+  }
+
+  double y = (x - xMin) * (yMax - yMin) / (xMax - xMin) + yMin;
+  return (byte)round(y);
 }
