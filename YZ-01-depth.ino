@@ -3,12 +3,12 @@
 #include <PID_v1.h>
 #include <L298N.h>
 
-const unsigned long CTRL_DELAY = 100;
+const unsigned long CTRL_DELAY = 200;
 
 // pins
-const uint8_t pinMotorEN = 3;
+const uint8_t pinMotorEN = 5;
 const uint8_t pinMotorIN1 = 4;
-const uint8_t pinMotorIN2 = 5;
+const uint8_t pinMotorIN2 = 3;
 
 // motor
 L298N motor(pinMotorEN, pinMotorIN1, pinMotorIN2);
@@ -43,7 +43,7 @@ void setup() {
 void loop() {
   // sensor
   sensor.read();
-  float depth = sensor.depth() * 100;  // cm
+  float depth = sensor.depth() * 100 + 8;  // cm
   Serial.print("INFO: depth reading: ");
   Serial.println(depth);
 
@@ -63,6 +63,9 @@ void loop() {
   }
   byte speed = speedMap(ctrlOutput);
   motor.setSpeed(speed);
+
+  Serial.print("INFO: speed: ");
+  Serial.println(speed);
 
   Serial.println();
   delay(CTRL_DELAY);
