@@ -3,6 +3,7 @@
 #include <PID_v1.h>
 #include <L298N.h>
 
+const double CTRL_DEPTH_CM = 50;
 const unsigned long CTRL_DELAY = 200;
 
 // pins
@@ -10,22 +11,37 @@ const uint8_t pinMotorEN = 5;
 const uint8_t pinMotorIN1 = 4;
 const uint8_t pinMotorIN2 = 3;
 
-// motor
+// modules
 L298N motor(pinMotorEN, pinMotorIN1, pinMotorIN2);
-
-// sensor
 MS5837 sensor;
 
 // ctrl
 double ctrlSetpoint, ctrlInput, ctrlOutput;
-const double Kp = 2, Ki = 5, Kd = 1;
+const double Kp = 2, Ki = 0, Kd = 1;
 PID ctrl(&ctrlInput, &ctrlOutput, &ctrlSetpoint, Kp, Ki, Kd, DIRECT);
 
-void setup() {
-  // motor
-  motor.setSpeed(0);
+// mapping
+const double DEADBAND = 5.0;  // |output| below this -> stop
+const byte MIN_SPEED = 80;    // minimum PWM that actually spins the motor
 
-  // sensor
+float depthOffsetCm = 0;
+unsigned long lastRun = 0;
+
+// pid output to pwm
+// DEADBAND..255 -> MIN_SPEED..255
+byte speedMap(double u) {
+  if (isnan(u)) return 0;
+  double mag = fabs(u);
+  if (mag < DEADBAND) return 0;
+  if (mag > 255) mag = 255;
+  double y = MIN_SPEED + (mag - DEADBAND) * (255.0 - MIN_SPEED) / (255.0 - DEADBAND);
+  return (byte)round(y);
+}
+
+void setup() {
+  // init
+  motor.stop();
+  motor.setSpeed(0);
   Serial.begin(9600);
   Wire.begin();
   while (!sensor.init()) {
@@ -35,60 +51,54 @@ void setup() {
   sensor.setModel(MS5837::MS5837_02BA);
   sensor.setFluidDensity(997);
 
-  // ctrl
-  ctrlSetpoint = 0.1;  // in meters
+  // calibrate / zero the sensor (keep in air during startup)
+  double sum = 0;
+  for (int i = 0; i < 10; i++) {
+    sensor.read();
+    sum += sensor.depth() * 100.0;
+    delay(50);
+  }
+  depthOffsetCm = sum / 10.0;
+
+  ctrlSetpoint = CTRL_DEPTH_CM;
+  ctrl.SetOutputLimits(-255, 255);
+  ctrl.SetSampleTime(CTRL_DELAY);
   ctrl.SetMode(AUTOMATIC);
 }
 
 void loop() {
-  // sensor
-  sensor.read();
-  float depth = sensor.depth() * 100 + 8;  // cm
-  Serial.print("INFO: depth reading: ");
-  Serial.println(depth);
+  // accurate delay
+  if (millis() - lastRun < CTRL_DELAY) return;
+  lastRun = millis();
 
-  // ctrl
+  sensor.read();
+  float depth = sensor.depth() * 100.0 - depthOffsetCm;
+
+  if (isnan(depth)) {
+    motor.stop();
+    Serial.println("ERROR: bad depth reading");
+    return;
+  }
+
   ctrlInput = depth;
   ctrl.Compute();
-  Serial.print("INFO: control force: ");
-  Serial.println(ctrlOutput);
 
-  // TODO: conversion function from pid control output to motor operations
-  if (ctrlOutput > 0) {
-    motor.forward();
-  } else if (ctrlOutput < 0) {
-    motor.backward();
-  } else {
-    motor.stop();
-  }
   byte speed = speedMap(ctrlOutput);
+  if (speed == 0) {
+    motor.stop();
+  } else if (ctrlOutput > 0) {
+    motor.forward();
+  } else {
+    motor.backward();
+  }
   motor.setSpeed(speed);
 
-  Serial.print("INFO: speed: ");
+  Serial.print("depth(cm): ");
+  Serial.print(depth);
+
+  Serial.print("  out: ");
+  Serial.print(ctrlOutput);
+
+  Serial.print("  speed: ");
   Serial.println(speed);
-
-  Serial.println();
-  delay(CTRL_DELAY);
-}
-
-const double xMin = -10.0;
-const double xMax = 10.0;
-const byte yMin = 0;
-const byte yMax = 255;
-
-byte speedMap(double x) {
-  if (isnan(x)) {
-    return 0;
-  }
-
-  // saturate
-  if (x < xMin) {
-    return yMin;
-  }
-  if (x > xMax) {
-    return yMax;
-  }
-
-  double y = (x - xMin) * (yMax - yMin) / (xMax - xMin) + yMin;
-  return (byte)round(y);
 }
