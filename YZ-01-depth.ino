@@ -1,7 +1,6 @@
 #include <Wire.h>
 #include <MS5837.h>
 #include <PID_v1.h>
-#include <L298N.h>
 
 const double CTRL_DEPTH_CM = 50;
 const unsigned long CTRL_DELAY = 200;
@@ -11,9 +10,14 @@ const uint8_t pinMotorEN = 5;
 const uint8_t pinMotorIN1 = 4;
 const uint8_t pinMotorIN2 = 3;
 
-// modules
-L298N motor(pinMotorEN, pinMotorIN1, pinMotorIN2);
+// sensor
 MS5837 sensor;
+
+// motor helpers
+void motor_stop();
+void motor_forward();
+void motor_backward();
+void motor_setspeed(int);
 
 // ctrl
 double ctrlSetpoint, ctrlInput, ctrlOutput;
@@ -40,8 +44,12 @@ byte speedMap(double u) {
 
 void setup() {
   // init
-  motor.stop();
-  motor.setSpeed(0);
+  pinMode(pinMotorEN, OUTPUT);
+  pinMode(pinMotorIN1, OUTPUT);
+  pinMode(pinMotorIN2, OUTPUT);
+  motor_stop();
+  motor_setspeed(0);
+
   Serial.begin(9600);
   Wire.begin();
   while (!sensor.init()) {
@@ -75,7 +83,7 @@ void loop() {
   float depth = sensor.depth() * 100.0 - depthOffsetCm;
 
   if (isnan(depth)) {
-    motor.stop();
+    motor_stop();
     Serial.println("ERROR: bad depth reading");
     return;
   }
@@ -85,13 +93,13 @@ void loop() {
 
   byte speed = speedMap(ctrlOutput);
   if (speed == 0) {
-    motor.stop();
+    motor_stop();
   } else if (ctrlOutput > 0) {
-    motor.forward();
+    motor_forward();
   } else {
-    motor.backward();
+    motor_backward();
   }
-  motor.setSpeed(speed);
+  motor_setspeed(speed);
 
   Serial.print("depth(cm): ");
   Serial.print(depth);
@@ -101,4 +109,20 @@ void loop() {
 
   Serial.print("  speed: ");
   Serial.println(speed);
+}
+
+void motor_stop() {
+  digitalWrite(pinMotorIN1, LOW);
+  digitalWrite(pinMotorIN2, LOW);
+}
+void motor_forward() {
+  digitalWrite(pinMotorIN1, HIGH);
+  digitalWrite(pinMotorIN2, LOW);
+}
+void motor_backward() {
+  digitalWrite(pinMotorIN1, LOW);
+  digitalWrite(pinMotorIN2, HIGH);
+}
+void motor_setspeed(int val) {
+  analogWrite(pinMotorEN, val);
 }
